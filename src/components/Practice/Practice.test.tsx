@@ -10,7 +10,8 @@ function renderPractice(phrase = 'Hola á', onBack = vi.fn()) {
       <Practice groupId="punctuation-accents" phrase={phrase} onBack={onBack} />
     </LocaleProvider>,
   );
-  return { onBack };
+  const input = screen.getByLabelText('Campo de escritura para la frase') as HTMLInputElement;
+  return { onBack, input };
 }
 
 function getPhraseChars(phrase: string): HTMLElement[] {
@@ -19,10 +20,11 @@ function getPhraseChars(phrase: string): HTMLElement[] {
 }
 
 describe('Practice', () => {
-  it('renders all characters initially as pending with cursor on the first char', () => {
-    renderPractice('Hola.');
+  it('renders all characters initially as pending with cursor on the first char and focuses input', () => {
+    const { input } = renderPractice('Hola.');
     const chars = getPhraseChars('Hola.');
 
+    expect(input).toHaveFocus();
     expect(chars).toHaveLength(5);
     expect(chars[0]).toHaveAttribute('data-status', 'pending');
     expect(chars[0]).toHaveAttribute('data-current', 'true');
@@ -30,49 +32,84 @@ describe('Practice', () => {
     expect(chars[1]).toHaveAttribute('data-current', 'false');
   });
 
-  it('marks correct keys as correct and advances cursor', () => {
-    renderPractice('Ab');
-    fireEvent.keyDown(window, { key: 'A' });
+  it('marks correct keys as correct and advances cursor', async () => {
+    const user = userEvent.setup();
+    const { input } = renderPractice('Ab');
+    await user.keyboard('A');
 
     const chars = getPhraseChars('Ab');
     expect(chars[0]).toHaveAttribute('data-status', 'correct');
     expect(chars[0]).toHaveAttribute('data-current', 'false');
     expect(chars[1]).toHaveAttribute('data-status', 'pending');
     expect(chars[1]).toHaveAttribute('data-current', 'true');
+    expect(input.value).toBe('');
   });
 
-  it('marks wrong keys as error without advancing cursor, then clears on correct key', () => {
+  it('marks wrong keys as error without advancing cursor, then clears on correct key', async () => {
+    const user = userEvent.setup();
     renderPractice('Ab');
-    fireEvent.keyDown(window, { key: 'a' });
+    await user.keyboard('a');
 
     let chars = getPhraseChars('Ab');
     expect(chars[0]).toHaveAttribute('data-status', 'error');
     expect(chars[0]).toHaveAttribute('data-current', 'true');
 
-    fireEvent.keyDown(window, { key: 'A' });
+    await user.keyboard('A');
     chars = getPhraseChars('Ab');
     expect(chars[0]).toHaveAttribute('data-status', 'correct');
     expect(chars[1]).toHaveAttribute('data-current', 'true');
   });
 
-  it('ignores Backspace and Dead keys cleanly', () => {
+  it('ignores Backspace cleanly', async () => {
+    const user = userEvent.setup();
     renderPractice('á');
-    fireEvent.keyDown(window, { key: 'Backspace' });
-    fireEvent.keyDown(window, { key: 'Dead' });
+    await user.keyboard('{Backspace}');
 
-    let chars = getPhraseChars('á');
+    const chars = getPhraseChars('á');
+    expect(chars[0]).toHaveAttribute('data-status', 'pending');
+    expect(chars[0]).toHaveAttribute('data-current', 'true');
+  });
+
+  it('handles dead-key composition for accented characters without false errors', () => {
+    const { input } = renderPractice('íü');
+
+    // First dead key: ´ + i -> í
+    fireEvent.compositionStart(input);
+    input.value = '´';
+    fireEvent.input(input, { isComposing: true });
+
+    let chars = getPhraseChars('íü');
     expect(chars[0]).toHaveAttribute('data-status', 'pending');
     expect(chars[0]).toHaveAttribute('data-current', 'true');
 
-    fireEvent.keyDown(window, { key: 'á' });
-    chars = getPhraseChars('á');
+    input.value = 'í';
+    fireEvent.compositionEnd(input, { data: 'í' });
+
+    chars = getPhraseChars('íü');
     expect(chars[0]).toHaveAttribute('data-status', 'correct');
+    expect(chars[1]).toHaveAttribute('data-current', 'true');
+    expect(input.value).toBe('');
+
+    // Trailing non-composing input event with empty value must not cause errors
+    fireEvent.input(input);
+    chars = getPhraseChars('íü');
+    expect(chars[1]).toHaveAttribute('data-status', 'pending');
+
+    // Second dead key: ¨ + u -> ü
+    fireEvent.compositionStart(input);
+    input.value = '¨';
+    fireEvent.input(input, { isComposing: true });
+    input.value = 'ü';
+    fireEvent.compositionEnd(input, { data: 'ü' });
+
+    chars = getPhraseChars('íü');
+    expect(chars[1]).toHaveAttribute('data-status', 'correct');
   });
 
-  it('handles AltGr combos reported as ctrlKey + altKey on Windows', () => {
+  it('handles special Spanish characters such as @ and €', async () => {
+    const user = userEvent.setup();
     renderPractice('@€');
-    fireEvent.keyDown(window, { key: '@', ctrlKey: true, altKey: true });
-    fireEvent.keyDown(window, { key: '€', ctrlKey: true, altKey: true });
+    await user.keyboard('@€');
 
     const chars = getPhraseChars('@€');
     expect(chars[0]).toHaveAttribute('data-status', 'correct');
