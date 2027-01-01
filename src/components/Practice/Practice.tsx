@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { useLocale } from '../../hooks/useLocale';
 import { useTypingSession } from '../../hooks/useTypingSession';
 import type { CharacterState } from '../../engine/typingEngine';
@@ -45,9 +46,17 @@ function groupCharsIntoWords(chars: CharacterState[]): PhraseChunk[] {
 
 export function Practice({ groupId, phrase, onBack }: PracticeProps) {
   const { t } = useLocale();
-  const state = useTypingSession(phrase);
+  const { state, inputRef, focusInput, handleInput, handleCompositionStart, handleCompositionEnd } =
+    useTypingSession(phrase);
   const group = t.groups[groupId];
   const chunks = groupCharsIntoWords(state.chars);
+
+  const handleContainerClick = (event: MouseEvent<HTMLElement>) => {
+    if (event.target instanceof Element && event.target.closest('button')) {
+      return;
+    }
+    focusInput();
+  };
 
   const renderChar = ({ item, index }: CharToken) => {
     const isCurrent = !state.isCompleted && index === state.cursor;
@@ -82,7 +91,23 @@ export function Practice({ groupId, phrase, onBack }: PracticeProps) {
   };
 
   return (
-    <main className={styles.container}>
+    <main className={styles.container} onClick={handleContainerClick}>
+      <input
+        ref={inputRef}
+        type="text"
+        className={styles.hiddenInput}
+        defaultValue=""
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        tabIndex={-1}
+        aria-label={t.practice.inputLabel}
+        onInput={handleInput}
+        onCompositionStart={handleCompositionStart}
+        onCompositionEnd={handleCompositionEnd}
+      />
+
       <header className={styles.topBar}>
         <button type="button" className={styles.backButton} onClick={onBack}>
           <span aria-hidden="true">←</span>

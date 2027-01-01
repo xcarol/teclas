@@ -1,36 +1,101 @@
-import { useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CompositionEvent,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { createTypingState, processKeyInput, type TypingState } from '../engine/typingEngine';
 
-const PREVENT_DEFAULT_KEYS = new Set([' ', '/', "'"]);
+export interface TypingSession {
+  state: TypingState;
+  inputRef: RefObject<HTMLInputElement | null>;
+  focusInput: () => void;
+  handleInput: (event: FormEvent<HTMLInputElement>) => void;
+  handleCompositionStart: () => void;
+  handleCompositionEnd: (event: CompositionEvent<HTMLInputElement>) => void;
+}
 
-export function useTypingSession(phrase: string): TypingState {
+function applyText(state: TypingState, text: string): TypingState {
+  let next = state;
+  for (const char of Array.from(text.normalize('NFC'))) {
+    next = processKeyInput(next, char);
+  }
+  return next;
+}
+
+export function useTypingSession(phrase: string): TypingSession {
   const [state, setState] = useState<TypingState>(() => createTypingState(phrase));
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const isComposingRef = useRef(false);
+
+  const focusInput = useCallback(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     setState(createTypingState(phrase));
-  }, [phrase]);
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      // Allow AltGr on Windows/Linux (often reported as ctrlKey + altKey),
-      // while ignoring regular browser shortcuts such as Ctrl+R or Cmd+W.
-      const isAltGrCombo = event.ctrlKey && event.altKey;
-      if ((event.ctrlKey || event.metaKey) && !isAltGrCombo) {
-        return;
-      }
-
-      if (PREVENT_DEFAULT_KEYS.has(event.key)) {
-        event.preventDefault();
-      }
-
-      setState((prev) => processKeyInput(prev, event.key));
+    isComposingRef.current = false;
+    if (inputRef.current) {
+      inputRef.current.value = '';
     }
+    focusInput();
+  }, [phrase, focusInput]);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+  const handleCompositionStart = useCallback(() => {
+    isComposingRef.current = true;
+    console.log('[teclas] compositionstart');
   }, []);
 
-  return state;
+  const handleCompositionEnd = useCallback((event: CompositionEvent<HTMLInputElement>) => {
+    isComposingRef.current = false;
+    const text = event.data || event.currentTarget.value;
+    event.currentTarget.value = '';
+
+    console.log('[teclas] compositionend:', JSON.stringify({ data: text }));
+
+    if (!text) {
+      return;
+    }
+
+    setState((prev) => applyText(prev, text));
+  }, []);
+
+  const handleInput = useCallback((event: FormEvent<HTMLInputElement>) => {
+    const nativeEvent = event.nativeEvent as InputEvent;
+    const input = event.currentTarget;
+
+    if (nativeEvent.isComposing || isComposingRef.current) {
+      console.log(
+        '[teclas] input (composing):',
+        JSON.stringify({ value: input.value, inputType: nativeEvent.inputType }),
+      );
+      return;
+    }
+
+    const text = input.value;
+    input.value = '';
+
+    console.log(
+      '[teclas] input:',
+      JSON.stringify({ value: text, inputType: nativeEvent.inputType }),
+    );
+
+    if (!text) {
+      return;
+    }
+
+    setState((prev) => applyText(prev, text));
+  }, []);
+
+  return {
+    state,
+    inputRef,
+    focusInput,
+    handleInput,
+    handleCompositionStart,
+    handleCompositionEnd,
+  };
 }

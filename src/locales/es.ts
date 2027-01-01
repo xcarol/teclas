@@ -33,6 +33,7 @@ export const es: TranslationDictionary = {
     backButton: 'Volver',
     instruction: 'Escribe la frase usando el teclado de tu ordenador.',
     phraseLabel: 'Frase para practicar',
+    inputLabel: 'Campo de escritura para la frase',
     spaceLabel: 'espacio',
     legendPending: 'Pendiente',
     legendCorrect: 'Correcta',

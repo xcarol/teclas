@@ -20,6 +20,7 @@ export interface TranslationDictionary {
     backButton: string;
     instruction: string;
     phraseLabel: string;
+    inputLabel: string;
     spaceLabel: string;
     legendPending: string;
     legendCorrect: string;
